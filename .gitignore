@@ -14,3 +14,6 @@ server/.env
 *.log
 .DS_Store
 /usr/bin/bash: wq: command not found
+
+# Vite build output
+client/dist/

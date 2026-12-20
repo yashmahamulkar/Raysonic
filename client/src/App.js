@@ -12,9 +12,37 @@ import GradioApp from './components/GradioApp'; // Import the GradioApp componen
 import CctvForm from './components/CctvPage';
 import MapsComponent from './components/MapsComponent'; // Import the Maps component
 import PoliceStationsMap from './components/Policestationmap';
+import LandingPage from './components/LandingPage';
+function AppShell({ username, onLogout, mobileNavOpen, setMobileNavOpen, children }) {
+  return (
+    <div className="box">
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="mobile-nav-backdrop"
+          aria-label="Close navigation menu"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <div className={`box_left ${mobileNavOpen ? 'open' : ''}`}>
+        <Navbar
+          onLogout={onLogout}
+          username={username}
+          onNavigate={() => setMobileNavOpen(false)}
+        />
+      </div>
+      <div className="box_right" id="box_rightid">
+        <Topbar onToggleMenu={() => setMobileNavOpen((prev) => !prev)} isMenuOpen={mobileNavOpen} />
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [username, setUsername] = useState(''); // Store username here
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const handleLogin = (username) => {
     setIsAuthenticated(true); // Set authentication status to true
@@ -22,8 +50,13 @@ function App() {
   };
 
   const handleLogout = () => {
+    localStorage.removeItem('username');
+    localStorage.removeItem('token');
+    sessionStorage.removeItem('username');
+    sessionStorage.removeItem('token');
     setIsAuthenticated(false); // Set authentication status to false
     setUsername(''); // Clear the username on logout
+    setMobileNavOpen(false);
   };
 
   return (
@@ -45,18 +78,14 @@ function App() {
         <Route
           path="/homepage"
           element={isAuthenticated ? (
-          
-            <div className="box">
-            
-              <div className="box_left">
-                <Navbar onLogout={handleLogout} username={username} /> {/* Pass username to Navbar */}
-              </div>
-           
-              <div className="box_right" id="box_rightid">
-              <Topbar/>
-                <Dashboard3 />
-              </div>
-            </div>
+            <AppShell
+              username={username}
+              onLogout={handleLogout}
+              mobileNavOpen={mobileNavOpen}
+              setMobileNavOpen={setMobileNavOpen}
+            >
+              <Dashboard3 />
+            </AppShell>
           ) : (
             <Navigate to="/login" />
           )}
@@ -65,77 +94,74 @@ function App() {
         <Route
           path="/monitor"
           element={isAuthenticated ? (
-            <div className="box">
-              <div className="box_left">
-                <Navbar onLogout={handleLogout} username={username} /> {/* Pass username to Navbar */}
-              </div>
-              <div className="box_right" id="box_rightid">
-              <Topbar/>
-                <Monitor />
-              </div>
-            </div>
+            <AppShell
+              username={username}
+              onLogout={handleLogout}
+              mobileNavOpen={mobileNavOpen}
+              setMobileNavOpen={setMobileNavOpen}
+            >
+              <Monitor />
+            </AppShell>
           ) : (
             <Navigate to="/login" />
           )}
         />
 
-      <Route
+        <Route
           path="/location"
           element={isAuthenticated ? (
-            <div className="box">
-              <div className="box_left">
-                <Navbar onLogout={handleLogout} username={username} /> {/* Pass username to Navbar */}
-              </div>
-              <div className="box_right" id="box_rightid">
-              <Topbar/>
-             <MapsComponent/> 
-            {/* <PoliceStationsMap/>*/}
-              </div>
-            </div>
+            <AppShell
+              username={username}
+              onLogout={handleLogout}
+              mobileNavOpen={mobileNavOpen}
+              setMobileNavOpen={setMobileNavOpen}
+            >
+              <MapsComponent />
+            </AppShell>
           ) : (
             <Navigate to="/login" />
           )}
         />
-
 
         {/* Route for Gradio app */}
         <Route
           path="/gradio"
           element={isAuthenticated ? (
-            <div className="box">
-              <div className="box_left">
-                <Navbar onLogout={handleLogout} username={username} /> {/* Pass username to Navbar */}
-              </div>
-              <div className="box_right" id="box_rightid">
-              <Topbar/>
-                <GradioApp />
-              </div>
-            </div>
+            <AppShell
+              username={username}
+              onLogout={handleLogout}
+              mobileNavOpen={mobileNavOpen}
+              setMobileNavOpen={setMobileNavOpen}
+            >
+              <GradioApp />
+            </AppShell>
           ) : (
             <Navigate to="/login" />
           )}
         />
 
-      <Route
+        <Route
           path="/cctvpage"
           element={isAuthenticated ? (
-            <div className="box">
-              <div className="box_left">
-                <Navbar onLogout={handleLogout} username={username} /> {/* Pass username to Navbar */}
-              </div>
-              <div className="box_right" id="box_rightid">
-              <Topbar/>
-                <CctvForm/>
-              </div>
-            </div>
+            <AppShell
+              username={username}
+              onLogout={handleLogout}
+              mobileNavOpen={mobileNavOpen}
+              setMobileNavOpen={setMobileNavOpen}
+            >
+              <CctvForm />
+            </AppShell>
           ) : (
             <Navigate to="/login" />
           )}
         />
         
 
-        {/* Redirect to login if no other route matches */}
-        <Route path="/" element={<Navigate to="/login" />} />
+        {/* Landing page */}
+        <Route
+          path="/"
+          element={!isAuthenticated ? <LandingPage /> : <Navigate to="/homepage" />}
+        />
       </Routes>
     </Router>
   );

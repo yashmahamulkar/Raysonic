@@ -1,14 +1,23 @@
 /* Ensure the navbar fits within the screen height */
 
   
+  .navbar-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
   .image_container {
     text-align: center;
+    padding: 12px 12px 6px;
   }
   
   .navbarlogo {
-    height: 6vh;
-    width: 8vw;
-    margin-bottom: 1.8vh;
+    height: 40px;
+    width: auto;
+    max-width: 150px;
+    object-fit: contain;
+    margin-bottom: 6px;
   }
   
   .profile-divider {
@@ -21,7 +30,8 @@
 .left_bottom {
     display: flex;
     flex-direction: column;
-    height: calc(100vh - 8vh); /* Adjusts height to fit within the screen */
+    flex: 1;
+    min-height: 0;
   }
   
   .up {

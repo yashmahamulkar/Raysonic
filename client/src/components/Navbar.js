@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import '../static/navbar.css';
 import logo from '../static/images/raysoniclogo.png';
 
-function Navbar({ username, onLogout }) {
+function Navbar({ username, onLogout, onNavigate }) {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -16,28 +16,28 @@ function Navbar({ username, onLogout }) {
   const isActive = (path) => location.pathname === path;
 
   return (
-    <div>
+    <div className="navbar-shell">
       <div className="image_container">
-        <img src={logo} alt="Login" className="navbarlogo" />
+        <img src={logo} alt="Raysonic" className="navbarlogo" />
       </div>
      
       <div className="left_bottom" id="left_bottomid">
         <div className="up">
           
-          <Link to="/homepage" className={`nav_link ${isActive('/homepage') ? 'active' : '' }` }>
-          <i class="fa-solid fa-house"></i> Dashboard
+          <Link to="/homepage" onClick={onNavigate} className={`nav_link ${isActive('/homepage') ? 'active' : '' }` }>
+          <i className="fa-solid fa-house"></i> Dashboard
           </Link>
-          <Link to="/monitor" className={`nav_link ${isActive('/monitor') ? 'active' : ''}`}>
+          <Link to="/monitor" onClick={onNavigate} className={`nav_link ${isActive('/monitor') ? 'active' : ''}`}>
             <i className="fas fa-tv"></i> Monitor
           </Link>
-          <Link to="/location" className={`nav_link ${isActive('/location') ? 'active' : ''}`}>
+          <Link to="/location" onClick={onNavigate} className={`nav_link ${isActive('/location') ? 'active' : ''}`}>
             <i className="fas fa-map-marker-alt"></i> Maps
           </Link>
-          <Link to="/gradio" className={`nav_link ${isActive('/gradio') ? 'active' : ''}`}>
-          <i class="fa-solid fa-paint-roller"></i> Composite Sketch 
+          <Link to="/gradio" onClick={onNavigate} className={`nav_link ${isActive('/gradio') ? 'active' : ''}`}>
+          <i className="fa-solid fa-paint-roller"></i> Composite Sketch 
           </Link>
-          <Link to="/cctvpage" className={`nav_link ${isActive('/cctvpage') ? 'active' : '' }` }>
-          <i class="fa-solid fa-plus"></i>Register CCTV
+          <Link to="/cctvpage" onClick={onNavigate} className={`nav_link ${isActive('/cctvpage') ? 'active' : '' }` }>
+          <i className="fa-solid fa-plus"></i>Register CCTV
           </Link>
           
         </div>
