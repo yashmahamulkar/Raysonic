@@ -16,13 +16,19 @@ function Dashboard3() {
   const [femaleCount, setFemaleCount] = useState(0);
   const [chartData, setChartData] = useState([]); // For chart data
   const [cctvData, setCctvData] = useState([]); // For CCTV data
+  const [alerts, setAlerts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const fetchData = async () => {
+      setIsLoading(true);
       try {
-        const homepageResponse = await axios.get('/homepagedata');
-        const chartResponse = await axios.get('/chartdata');
-        const cctvResponse = await axios.get('/cctvdata'); // Get CCTV data
+        const [homepageResponse, chartResponse, cctvResponse, alertsResponse] = await Promise.all([
+          axios.get('/homepagedata'),
+          axios.get('/chartdata'),
+          axios.get('/cctvdata'),
+          axios.get('/api/alerts', { params: { status_filter: 'active' } }),
+        ]);
 
         setTotalPeople(homepageResponse.data.total_people);
         setMaleCount(homepageResponse.data.male_count);
@@ -39,7 +45,7 @@ function Dashboard3() {
           return acc;
         }, {});
 
-        const sortedDates = Object.keys(transformedData).sort();
+        const sortedDates = Object.keys(transformedData).sort((a, b) => new Date(a) - new Date(b));
         const formattedChartData = sortedDates.map(date => ({
           date: date,
           male_count: transformedData[date].male_count,
@@ -48,9 +54,12 @@ function Dashboard3() {
 
         setChartData(formattedChartData);
         setCctvData(cctvResponse.data); // Store CCTV data
+        setAlerts(alertsResponse.data || []);
 
       } catch (error) {
         console.error('Error fetching data:', error);
+      } finally {
+        setIsLoading(false);
       }
     };
 
@@ -80,137 +89,229 @@ function Dashboard3() {
     );
   };
 
+  const handleResolveAlert = async (alertId) => {
+    try {
+      await axios.patch(`/api/alerts/${alertId}`, { status: 'resolved' });
+      setAlerts((prev) => prev.filter((a) => a.id !== alertId));
+      window.dispatchEvent(new Event('raysonic:alerts-updated'));
+    } catch (error) {
+      console.error('Failed to resolve alert:', error);
+    }
+  };
+
+  const surveillanceAlerts = alerts.filter((a) => a.category === 'surveillance');
+  const sosAlerts = alerts.filter((a) => a.category === 'sos');
+
+  const activeCamerasCount = cctvData.filter((c) => c.status === 'active').length;
+
   return (
-    <div>
+    <div className="dashboard-shell" aria-busy={isLoading}>
       <div className="right_top">
         <div className="top_1">
-          <div className="card-heading">Active Users</div>
-          <div className="card-content">
-            <i className="fas fa-users card-icon"></i>
-            <div className="card-value">{totalPeople}</div>
+          <div className="kpi-meta">
+            <div className="card-heading">People Detected</div>
+            {isLoading ? (
+              <>
+                <div className="dash-skeleton-light kpi-skeleton-val" />
+                <div className="dash-skeleton-light kpi-skeleton-sub" />
+              </>
+            ) : (
+              <>
+                <div className="card-value">{totalPeople}</div>
+                <div className="kpi-sub">Male: {maleCount} • Female: {femaleCount}</div>
+              </>
+            )}
+          </div>
+          <div className="kpi-icon-badge">
+            <i className="fas fa-users"></i>
           </div>
         </div>
+
         <div className="top_2">
-          <div className="card-heading">Total Alerts</div>
-          <div className="card-content">
-            <i className="fas fa-bell card-icon"></i>
-            <div className="card-value">801</div>
+          <div className="kpi-meta">
+            <div className="card-heading">Total Alerts</div>
+            {isLoading ? (
+              <>
+                <div className="dash-skeleton-light kpi-skeleton-val" />
+                <div className="dash-skeleton-light kpi-skeleton-sub" />
+              </>
+            ) : (
+              <>
+                <div className="card-value">{surveillanceAlerts.length + sosAlerts.length}</div>
+                <div className="kpi-sub">{sosAlerts.length} SOS • {surveillanceAlerts.length} Surveillance</div>
+              </>
+            )}
+          </div>
+          <div className="kpi-icon-badge">
+            <i className="fas fa-bell"></i>
           </div>
         </div>
+
         <div className="top_3">
-          <div className="card-heading">Active Cameras</div>
-          <div className="card-content">
-            <i className="fas fa-video card-icon"></i>
-            <div className="card-value">500/501</div>
+          <div className="kpi-meta">
+            <div className="card-heading">Active Cameras</div>
+            {isLoading ? (
+              <>
+                <div className="dash-skeleton-light kpi-skeleton-val" />
+                <div className="dash-skeleton-light kpi-skeleton-sub" />
+              </>
+            ) : (
+              <>
+                <div className="card-value">{cctvData.length > 0 ? `${activeCamerasCount}/${cctvData.length}` : '0/0'}</div>
+                <div className="kpi-sub">Connected sector nodes</div>
+              </>
+            )}
+          </div>
+          <div className="kpi-icon-badge">
+            <i className="fas fa-video"></i>
           </div>
         </div>
       </div>
 
       <div className="rightbottom">
-
         <div className="rightbottomleft">
           <div className="rightbottom-map">
-          <MapContainer center={[19.0330, 73.0297]} zoom={12} >
-          <TileLayer
-    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-    
-  />
+            {isLoading ? (
+              <div className="dash-skeleton map-skeleton" aria-label="Loading map..." />
+            ) : (
+              <MapContainer center={[19.0330, 73.0297]} zoom={12}>
+                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
 
-            {cctvData.map((cctv) => (
-              <React.Fragment key={cctv.cctvid}>
-                <Marker
-                  position={[cctv.latitude, cctv.longitude]}
-                  icon={getMarkerIcon(cctv.status)}
-                >
-                  <Popup>
-                    <strong>CCTV ID:</strong> {cctv.cctvid} <br />
-                    <strong>Status:</strong> {cctv.status} <br />
-                  
-                  </Popup>
-                </Marker>
-                {getCircle(cctv.latitude, cctv.longitude)}
-              </React.Fragment>
-            ))}
-          </MapContainer>
-            </div>
-
-          <div className="rightbottom_chart">
-          <div className="chartheading" >
-            Daily Count</div>
-            <ResponsiveContainer>
-            <AreaChart data={chartData}>
-
-    <XAxis dataKey="date">
-      <Label value="Date" offset={0} position="insideBottom" />
-    </XAxis>
-    <YAxis>
-      <Label value="Count" angle={-90} position="insideLeft" />
-    </YAxis>
-    <Tooltip />
-    <Legend layout="vertical" align="right" verticalAlign="top" />
-    <Area
-      type="monotone"
-      dataKey="male_count"
-      stroke="#36A2EB"
-      fill="#36A2EB"
-      fillOpacity={0.3}
-      name="Male Count" // Legend label
-    />
-    <Area
-      type="monotone"
-      dataKey="female_count"
-      stroke="#FF6384"
-      fill="#FF6384"
-      fillOpacity={0.3}
-      name="Female Count" // Legend label
-    />
-  </AreaChart>
-            </ResponsiveContainer>
+                {cctvData.map((cctv) => (
+                  <React.Fragment key={cctv.cctvid}>
+                    <Marker
+                      position={[cctv.latitude, cctv.longitude]}
+                      icon={getMarkerIcon(cctv.status)}
+                    >
+                      <Popup>
+                        <strong>CCTV ID:</strong> {cctv.cctvid} <br />
+                        <strong>Status:</strong> {cctv.status} <br />
+                      </Popup>
+                    </Marker>
+                    {getCircle(cctv.latitude, cctv.longitude)}
+                  </React.Fragment>
+                ))}
+              </MapContainer>
+            )}
           </div>
 
-
-
+          <div className="rightbottom_chart">
+            <div className="chartheading">
+              <span>Daily Count</span>
+              <span className="chart-sub">Male vs Female detections</span>
+            </div>
+            {isLoading ? (
+              <div className="dash-skeleton chart-skeleton" aria-label="Loading chart..." />
+            ) : (
+              <ResponsiveContainer>
+                <AreaChart data={chartData}>
+                  <XAxis dataKey="date">
+                    <Label value="Date" offset={0} position="insideBottom" />
+                  </XAxis>
+                  <YAxis>
+                    <Label value="Count" angle={-90} position="insideLeft" />
+                  </YAxis>
+                  <Tooltip />
+                  <Legend layout="vertical" align="right" verticalAlign="top" />
+                  <Area
+                    type="monotone"
+                    dataKey="male_count"
+                    stroke="#36A2EB"
+                    fill="#36A2EB"
+                    fillOpacity={0.3}
+                    name="Male Count"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="female_count"
+                    stroke="#FF6384"
+                    fill="#FF6384"
+                    fillOpacity={0.3}
+                    name="Female Count"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </div>
         </div>
 
         <div className="rightbottomright">
-        <div className="rightbottom_warning" >
-  <div className="warnings_top">
-  <img src={cctvalertlogo} alt="cctvalert" className="cctvalertlogo"  />
-    <span className="warning_heading">
-    
-      Surveillance Alerts</span>
-  </div>
-  <div className="warning_content" style={{ overflowY: 'auto', height: 'calc(100% - 40px)' }}>
-    <div className="alert_list">
+          <section className="alert-panel-card" aria-label="Surveillance Alerts">
+            <div className="alert-panel-header">
+              <div className="alert-header-left">
+                <div className="alert-header-icon">
+                  <img src={cctvalertlogo} alt="Surveillance Alerts" />
+                </div>
+                <h2 className="warning_heading">Surveillance Alerts</h2>
+              </div>
+              <span className="alert-header-count">{surveillanceAlerts.length} events</span>
+            </div>
+            <div className="warning_content">
+              <div className="alert_list">
+                {surveillanceAlerts.length === 0 ? (
+                  <div className="alert-row" style={{ gridTemplateColumns: '1fr', color: '#64748b' }}>
+                    No active surveillance alerts.
+                  </div>
+                ) : (
+                  surveillanceAlerts.map((item) => (
+                    <div key={item.id} className="alert-row">
+                      <span className="alert-dot surveillance" aria-hidden="true" />
+                      <span className="alert-time">{item.time}</span>
+                      <span className="alert-msg">{item.title}</span>
+                      <span className="alert-loc">{item.location}</span>
+                      <button
+                        type="button"
+                        className="alert-resolve-btn"
+                        onClick={() => handleResolveAlert(item.id)}
+                        title="Mark resolved"
+                      >
+                        Resolve
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </section>
 
-      <p>17 Sept 2024 16:38 : Unusual Activity detected at Panvel (CCTV No: 17). 
-      </p>
-     
-      <p>17 Sept 2024 20:21 : Lone Women detected at Seawoods (CCTV No: 15).      </p>
-
-    </div>
-  </div>
-</div>
-
-<div className="rightbottom_sos" >
-  <div className="sos_top">
-   
-    <img src={sosalertlogo} alt="cctvalert" className="cctvalertlogo"  />
-    <span className="warning_heading"> SOS Alerts</span>
-  </div>
-  <div className="warning_content" style={{ overflowY: 'auto', height: 'calc(100% - 40px)' }}>
-    <div className="alert_list">
-      <p>2024-09-17 14:30 : SOS Alert from Priya at Panvel.</p>
-      <p>2024-09-17 14:35 :  SOS Alert was issued at Seawoods.</p>
-      <p>2024-09-17 14:40 : SOS Alert was issued at Kharghar.</p>
-      <p>2024-09-17 14:45 :  SOS Alert was issued at Badlapur.</p>
-    </div>
-  </div>
-</div>
-
-</div>
-
-
+          <section className="alert-panel-card" aria-label="SOS Alerts">
+            <div className="alert-panel-header">
+              <div className="alert-header-left">
+                <div className="alert-header-icon">
+                  <img src={sosalertlogo} alt="SOS Alerts" />
+                </div>
+                <h2 className="warning_heading">SOS Alerts</h2>
+              </div>
+              <span className="alert-header-count">{sosAlerts.length} alerts</span>
+            </div>
+            <div className="warning_content">
+              <div className="alert_list">
+                {sosAlerts.length === 0 ? (
+                  <div className="alert-row" style={{ gridTemplateColumns: '1fr', color: '#64748b' }}>
+                    No active SOS alerts.
+                  </div>
+                ) : (
+                  sosAlerts.map((item) => (
+                    <div key={item.id} className="alert-row">
+                      <span className="alert-dot sos" aria-hidden="true" />
+                      <span className="alert-time">{item.time}</span>
+                      <span className="alert-msg">{item.title}</span>
+                      <span className="alert-loc">{item.location}</span>
+                      <button
+                        type="button"
+                        className="alert-resolve-btn"
+                        onClick={() => handleResolveAlert(item.id)}
+                        title="Mark resolved"
+                      >
+                        Resolve
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );

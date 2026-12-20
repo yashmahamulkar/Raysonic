@@ -1,103 +1,139 @@
-import React, { useState, useEffect, useRef } from 'react';
-import '../static/topbar.css'; // Import the CSS file
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import axios from 'axios';
+import { useLocation } from 'react-router-dom';
+import '../static/topbar.css';
 
-const Topbar = () => {
-    const [isNotificationPanelOpen, setNotificationPanelOpen] = useState(false);
-    const [isProfilePanelOpen, setProfilePanelOpen] = useState(false);
+const PAGE_TITLES = {
+  '/homepage': 'Safety Dashboard',
+  '/monitor': 'Live Camera Monitor',
+  '/location': 'Maps & Police Stations',
+  '/gradio': 'Composite Sketch Studio',
+  '/cctvpage': 'Register CCTV',
+};
 
-    // Create references for notification and profile panels
-    const notificationRef = useRef(null);
-    const profileRef = useRef(null);
+const Topbar = ({ onToggleMenu, isMenuOpen }) => {
+  const location = useLocation();
+  const [isNotificationPanelOpen, setNotificationPanelOpen] = useState(false);
+  const [isProfilePanelOpen, setProfilePanelOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
 
-    // Retrieve username from local storage (or use fallback)
-    var username = localStorage.getItem('username') || 'Yash';
+  const actionsRef = useRef(null);
+  const username =
+    localStorage.getItem('username') || sessionStorage.getItem('username') || 'Operator';
+  const initials = username
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
-    // Toggle notification panel visibility and close profile panel if open
-    const toggleNotificationPanel = () => {
-        setNotificationPanelOpen(!isNotificationPanelOpen);
-        setProfilePanelOpen(false); // Close profile panel when opening notification panel
+  const pageTitle = PAGE_TITLES[location.pathname] || 'Raysonic Console';
+
+  const fetchAlerts = useCallback(async () => {
+    try {
+      const res = await axios.get('/api/alerts', { params: { status_filter: 'active' } });
+      setNotifications((res.data || []).slice(0, 5));
+    } catch (err) {
+      console.error('Failed to load notifications:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAlerts();
+    const handleRefresh = () => fetchAlerts();
+    window.addEventListener('raysonic:alerts-updated', handleRefresh);
+    return () => window.removeEventListener('raysonic:alerts-updated', handleRefresh);
+  }, [fetchAlerts]);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (actionsRef.current && !actionsRef.current.contains(event.target)) {
+        setNotificationPanelOpen(false);
+        setProfilePanelOpen(false);
+      }
     };
 
-    // Toggle profile panel visibility and close notification panel if open
-    const toggleProfilePanel = () => {
-        setProfilePanelOpen(!isProfilePanelOpen);
-        setNotificationPanelOpen(false); // Close notification panel when opening profile panel
-    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
-    // Close panels when clicking outside
-    useEffect(() => {
-        const handleClickOutside = (event) => {
-            // Debugging log to see where the click is happening
-            console.log('Clicked outside, checking refs...');
+  return (
+    <header className="topbar">
+      <div className="topbar-left">
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          aria-label="Toggle navigation menu"
+          aria-expanded={Boolean(isMenuOpen)}
+          onClick={onToggleMenu}
+        >
+          <i className={`fa-solid ${isMenuOpen ? 'fa-xmark' : 'fa-bars'}`} aria-hidden="true"></i>
+        </button>
+        <h1 className="topbar-page-title">{pageTitle}</h1>
+      </div>
 
-            // Close notification panel if click is outside
-            if (notificationRef.current && !notificationRef.current.contains(event.target)) {
-                console.log('Click outside notification panel, closing...');
-                setNotificationPanelOpen(false);
-            }
+      <div className="topbar-actions" ref={actionsRef}>
+        <button
+          type="button"
+          className="notification-bell"
+          aria-label="Notifications"
+          aria-expanded={isNotificationPanelOpen}
+          onClick={() => {
+            setNotificationPanelOpen((prev) => !prev);
+            setProfilePanelOpen(false);
+          }}
+        >
+          <i className="fa-regular fa-bell" aria-hidden="true"></i>
+          {notifications.length > 0 && <span className="notification-dot" aria-hidden="true" />}
+        </button>
 
-            // Close profile panel if click is outside
-            if (profileRef.current && !profileRef.current.contains(event.target)) {
-                console.log('Click outside profile panel, closing...');
-                setProfilePanelOpen(false);
-            }
-        };
+        <button
+          type="button"
+          className="user-photo"
+          aria-label="User profile"
+          aria-expanded={isProfilePanelOpen}
+          onClick={() => {
+            setProfilePanelOpen((prev) => !prev);
+            setNotificationPanelOpen(false);
+          }}
+        >
+          {initials}
+        </button>
 
-        // Add the event listener to the document
-        document.addEventListener('mousedown', handleClickOutside);
-        
-        // Cleanup the event listener when the component unmounts
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-        };
-    }, []);
-
-    return (
-        <div className="topbar">
-
-            <div className="search-bar">
-                <input type="text" placeholder="Search..." className="search-input" />
-                <i className="fa-solid fa-magnifying-glass search-icon"></i>
+        {isNotificationPanelOpen && (
+          <div className="notification-panel" role="region" aria-label="Recent notifications">
+            <div className="notification-panel-head">
+              Active Alerts
+              <span>{notifications.length} active</span>
             </div>
-            <div className="notification-bell" onClick={toggleNotificationPanel}>
-                <i className="fa-regular fa-bell"></i>
-            </div>
-            <div className="user-photo" onClick={toggleProfilePanel}>
-                <img
-                    src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRkiIFjCOZ-mMeqxd2ryrneiHedE8G9S0AboA&s"
-                    alt="User"
-                    className="user-photo-img"
-                />
-            </div>
+            <ul>
+              {notifications.length === 0 ? (
+                <li>
+                  <span>All alerts resolved</span>
+                  <small>No active incidents</small>
+                </li>
+              ) : (
+                notifications.map((item) => (
+                  <li key={item.id}>
+                    <span>{item.title}</span>
+                    <small>{item.time} • {item.location}</small>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+        )}
 
-            {/* Notification Panel */}
-            {isNotificationPanelOpen && (
-                <div className="notification-panel" ref={notificationRef}>
-               
-                    <ul>
-                        <li>Notification 1</li>
-                        <li>Notification 2</li>
-                        <li>Notification 3</li>
-                    </ul>
-                </div>
-            )}
-
-            {/* Profile Panel */}
-            {isProfilePanelOpen && (
-                <div className="profile-panel" ref={profileRef}>
-                    <div className="profile-photo-center">
-                        <img
-                            src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRkiIFjCOZ-mMeqxd2ryrneiHedE8G9S0AboA&s"
-                            alt="Profile"
-                            className="profile-photo-img"
-                        />
-                    </div>
-                    <p>{username}</p>
-                
-                </div>
-            )}
-        </div>
-    );
+        {isProfilePanelOpen && (
+          <div className="profile-panel" role="region" aria-label="Operator profile">
+            <div className="profile-avatar-lg">{initials}</div>
+            <p>{username}</p>
+            <span className="profile-role">Safety Operator</span>
+          </div>
+        )}
+      </div>
+    </header>
+  );
 };
 
 export default Topbar;
