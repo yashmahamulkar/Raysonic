@@ -13,7 +13,7 @@ const Monitor = () => {
 
   const [annotatedFrame, setAnnotatedFrame] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
-  const [statusText, setStatusText] = useState('Camera on standby. Click Start Camera or upload an image.');
+  const [statusText, setStatusText] = useState('Add a photo or start the webcam.');
   const [maleCount, setMaleCount] = useState(0);
   const [femaleCount, setFemaleCount] = useState(0);
   const [trackedCount, setTrackedCount] = useState(0);
@@ -70,7 +70,7 @@ const Monitor = () => {
     setTrackedCount(0);
     setLowLightEnhanced(false);
     setBehaviorAlert('');
-    setStatusText('Camera stopped. Click Start Camera or upload an image.');
+    setStatusText('Add a photo or start the webcam.');
   }, []);
 
   const startCamera = useCallback(async () => {
@@ -143,7 +143,11 @@ const Monitor = () => {
 
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
+    // Reset so picking the same file again still triggers onChange
+    e.target.value = '';
     if (!file) return;
+    // A running webcam would overwrite the photo's result with its next frame
+    if (isStreaming) stopCamera();
     const formData = new FormData();
     formData.append('file', file);
     setStatusText('Analyzing uploaded image...');
@@ -194,8 +198,8 @@ const Monitor = () => {
   };
 
   useEffect(() => {
+    // The camera starts only when the user picks "Start webcam"
     fetchChartData();
-    startCamera();
     return () => {
       stopCamera();
     };
@@ -223,26 +227,42 @@ const Monitor = () => {
 
           {annotatedFrame ? (
             <img src={annotatedFrame} alt="Live Camera Detection" />
-          ) : (
+          ) : isStreaming ? (
             <div className="monitor-stage-empty">{statusText}</div>
+          ) : (
+            <div className="monitor-stage-empty">
+              <p>{statusText}</p>
+              <div className="monitor-stage-actions">
+                <label className="monitor-btn upload">
+                  Add photo
+                  <input type="file" accept="image/*" onChange={handleImageUpload} style={{ display: 'none' }} />
+                </label>
+                <button type="button" onClick={startCamera} className="monitor-btn start">
+                  Start webcam
+                </button>
+              </div>
+            </div>
           )}
         </div>
 
         <div className="monitor-controls">
           <div className="monitor-btn-group">
+            {/* Source buttons sit in the feed area until a photo or the webcam is showing */}
             {isStreaming ? (
               <button type="button" onClick={stopCamera} className="monitor-btn stop">
-                Stop Camera
+                Stop webcam
               </button>
-            ) : (
+            ) : annotatedFrame ? (
               <button type="button" onClick={startCamera} className="monitor-btn start">
-                Start Camera
+                Start webcam
               </button>
+            ) : null}
+            {annotatedFrame && (
+              <label className="monitor-btn upload">
+                Add photo
+                <input type="file" accept="image/*" onChange={handleImageUpload} style={{ display: 'none' }} />
+              </label>
             )}
-            <label className="monitor-btn upload">
-              Upload Image
-              <input type="file" accept="image/*" onChange={handleImageUpload} style={{ display: 'none' }} />
-            </label>
             <button
               type="button"
               onClick={cycleEnhanceMode}

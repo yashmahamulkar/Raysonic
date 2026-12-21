@@ -106,6 +106,22 @@
   line-height: 1.5;
 }
 
+.monitor-stage-empty p {
+  margin: 0 0 16px;
+}
+
+.monitor-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.monitor-stage-actions .monitor-btn {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* Controls Bar */
 .monitor-controls {
   display: flex;
@@ -118,6 +134,7 @@
 .monitor-btn-group {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
