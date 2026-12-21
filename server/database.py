@@ -7,7 +7,10 @@ settings = get_settings()
 db_url = settings.sqlalchemy_database_url
 
 if db_url.startswith("sqlite:///"):
-    os.makedirs("instance", exist_ok=True)
+    # Create the folder the SQLite file lives in (instance/ locally, /tmp on Lambda)
+    db_dir = os.path.dirname(db_url[len("sqlite:///"):])
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     engine = create_engine(db_url, connect_args={"check_same_thread": False})
 else:
     engine = create_engine(db_url, pool_pre_ping=True)

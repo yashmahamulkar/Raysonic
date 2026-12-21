@@ -417,19 +417,45 @@ def get_police_stations():
 # ---------- Detection Endpoints (Cloud-Ready) ----------
 
 
+# Throttle state for live frames sent over HTTP (track=true), mirroring the WebSocket loop
+_http_live = {"last_save": 0.0, "max_male": 0, "max_female": 0}
+
+
 @app.post("/api/detect")
 async def detect_image(
     file: UploadFile = File(...),
     save: bool = True,
     enhance_mode: str = "auto",
+    track: bool = False,
     db: Session = Depends(get_db),
 ):
     image_bytes = await file.read()
     detector = GenderDetector.get_instance()
     try:
-        result = await anyio.to_thread.run_sync(detector.detect_bytes, image_bytes, True, False, enhance_mode)
+        result = await anyio.to_thread.run_sync(detector.detect_bytes, image_bytes, True, track, enhance_mode)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+    if track:
+        # Live camera frame: keep track IDs across calls and save at most every N seconds
+        state = _http_live
+        state["max_male"] = max(state["max_male"], result["male_count"])
+        state["max_female"] = max(state["max_female"], result["female_count"])
+        loiter = result.get("loitering_detected", False)
+        follow = result.get("following_detected", False)
+        now = time.time()
+        due = now - state["last_save"] >= settings.DETECTION_SAVE_INTERVAL_SEC
+        if save and (due or loiter or follow):
+            if due:
+                db.add(GenderDetection(male_count=state["max_male"], female_count=state["max_female"]))
+                db.commit()
+            _evaluate_safety_rules(
+                db, state["max_male"], state["max_female"],
+                loitering_detected=loiter, following_detected=follow,
+            )
+            if due:
+                state.update(last_save=now, max_male=0, max_female=0)
+        return result
 
     if save:
         record = GenderDetection(
@@ -597,7 +623,6 @@ async def analyze_threat(payload: ThreatAnalyzeRequest, db: Session = Depends(ge
     }
 
 
-@app.websocket("/ws/detect")
 async def websocket_detect(websocket: WebSocket):
     await websocket.accept()
     detector = GenderDetector.get_instance()
@@ -675,3 +700,8 @@ async def websocket_detect(websocket: WebSocket):
             await websocket.send_json(result)
     except WebSocketDisconnect:
         pass
+
+
+# The WebSocket route exists only when ENABLE_WEBSOCKET is true
+if settings.ENABLE_WEBSOCKET:
+    app.add_api_websocket_route("/ws/detect", websocket_detect)

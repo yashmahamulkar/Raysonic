@@ -20,9 +20,14 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./instance/user_data.db"
     CORS_ORIGINS: str = "*"
 
-    MODEL_PATH: str = "best8m275.pt"
+    MODEL_PATH: str = "best8m275.onnx"
+    # onnxruntime CPU threads (0 = automatic, 1 = best on hosts with a fraction of a CPU)
+    ORT_THREADS: int = 0
     CONFIDENCE_THRESHOLD: float = 0.55
     DETECTION_SAVE_INTERVAL_SEC: int = 5
+    # Serve the /ws/detect WebSocket. Turn off on hosts without WebSockets (AWS Lambda);
+    # the frontend then streams frames to POST /api/detect?track=true instead.
+    ENABLE_WEBSOCKET: bool = True
 
     GEMINI_API_KEY: str = ""
     GEMINI_TEXT_MODEL: str = "gemini-3.5-flash-lite"

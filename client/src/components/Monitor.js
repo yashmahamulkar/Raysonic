@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import axios from 'axios';
 import '../static/monitor.css';
-import { WS_BASE_URL } from '../config';
+import { WS_BASE_URL, DETECT_TRANSPORT } from '../config';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 const Monitor = () => {
@@ -10,6 +10,7 @@ const Monitor = () => {
   const wsRef = useRef(null);
   const streamRef = useRef(null);
   const intervalRef = useRef(null);
+  const httpLoopRef = useRef(false);
 
   const [annotatedFrame, setAnnotatedFrame] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
@@ -52,9 +53,31 @@ const Monitor = () => {
     }
   }, []);
 
+  // Shared handler for one detection result, from either transport
+  const applyResult = useCallback((data) => {
+    if (data.annotated_frame) {
+      setAnnotatedFrame(data.annotated_frame);
+    }
+    if (typeof data.male_count === 'number') setMaleCount(data.male_count);
+    if (typeof data.female_count === 'number') setFemaleCount(data.female_count);
+    if (typeof data.tracked_count === 'number') setTrackedCount(data.tracked_count);
+    setLowLightEnhanced(Boolean(data.low_light_enhanced));
+    if (data.following_detected) {
+      setBehaviorAlert('Following behavior detected');
+      window.dispatchEvent(new Event('raysonic:alerts-updated'));
+    } else if (data.loitering_detected) {
+      setBehaviorAlert('Loitering detected');
+      window.dispatchEvent(new Event('raysonic:alerts-updated'));
+    } else {
+      setBehaviorAlert('');
+    }
+  }, []);
+
   const stopCamera = useCallback(() => {
+    httpLoopRef.current = false;
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
+      clearTimeout(intervalRef.current);
       intervalRef.current = null;
     }
     if (wsRef.current) {
@@ -88,6 +111,39 @@ const Monitor = () => {
         await videoRef.current.play();
       }
 
+      if (DETECT_TRANSPORT === 'http') {
+        // HTTP mode: send one frame, wait for its result, then send the next
+        httpLoopRef.current = true;
+        setIsStreaming(true);
+        setStatusText('Live detection active');
+        const sendFrame = async () => {
+          if (!httpLoopRef.current) return;
+          if (videoRef.current && canvasRef.current) {
+            const ctx = canvasRef.current.getContext('2d');
+            ctx.drawImage(videoRef.current, 0, 0, 640, 480);
+            const blob = await new Promise((resolve) => canvasRef.current.toBlob(resolve, 'image/jpeg', 0.7));
+            if (blob && httpLoopRef.current) {
+              const formData = new FormData();
+              formData.append('file', blob, 'frame.jpg');
+              try {
+                const res = await axios.post(
+                  `/api/detect?track=true&enhance_mode=${enhanceModeRef.current}`,
+                  formData,
+                  { headers: { 'Content-Type': 'multipart/form-data' } },
+                );
+                if (httpLoopRef.current) applyResult(res.data);
+              } catch (err) {
+                console.error('Frame detection error:', err);
+                setStatusText('Detection request failed. Retrying...');
+              }
+            }
+          }
+          if (httpLoopRef.current) intervalRef.current = setTimeout(sendFrame, 250);
+        };
+        sendFrame();
+        return;
+      }
+
       const ws = new WebSocket(`${WS_BASE_URL}/ws/detect`);
       wsRef.current = ws;
 
@@ -106,23 +162,7 @@ const Monitor = () => {
 
       ws.onmessage = (event) => {
         try {
-          const data = JSON.parse(event.data);
-          if (data.annotated_frame) {
-            setAnnotatedFrame(data.annotated_frame);
-          }
-          if (typeof data.male_count === 'number') setMaleCount(data.male_count);
-          if (typeof data.female_count === 'number') setFemaleCount(data.female_count);
-          if (typeof data.tracked_count === 'number') setTrackedCount(data.tracked_count);
-          setLowLightEnhanced(Boolean(data.low_light_enhanced));
-          if (data.following_detected) {
-            setBehaviorAlert('Following behavior detected');
-            window.dispatchEvent(new Event('raysonic:alerts-updated'));
-          } else if (data.loitering_detected) {
-            setBehaviorAlert('Loitering detected');
-            window.dispatchEvent(new Event('raysonic:alerts-updated'));
-          } else {
-            setBehaviorAlert('');
-          }
+          applyResult(JSON.parse(event.data));
         } catch (err) {
           console.error('Failed to parse detection payload:', err);
         }
@@ -139,7 +179,7 @@ const Monitor = () => {
       console.error('Camera access error:', err);
       setStatusText('Webcam unavailable. Upload an image below to run detection.');
     }
-  }, [isStreaming]);
+  }, [isStreaming, applyResult]);
 
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];

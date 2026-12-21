@@ -17,3 +17,8 @@ server/.env
 
 # Vite build output
 client/dist/
+server/.env.lambda
+
+# ONNX model is 104 MB, over GitHub's 100 MB limit: export it with server/tools/export_onnx.py
+server/best8m275.onnx
+.playwright-mcp/

@@ -5,9 +5,9 @@ import time
 from typing import Any, Optional
 import cv2
 import numpy as np
-import torch
-from ultralytics import YOLO
+from bytetrack import ByteTracker
 from config import get_settings
+from onnx_detector import OnnxYolo
 
 CLASS_NAMES = ["female", "male"]
 LOW_LIGHT_THRESHOLD = 85.0
@@ -43,10 +43,11 @@ class GenderDetector:
     _instance: Optional["GenderDetector"] = None
     _lock = threading.Lock()
 
-    def __init__(self, model_path: str, conf: float = 0.55) -> None:
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+    def __init__(self, model_path: str, conf: float = 0.55, threads: int = 0) -> None:
         self.conf = conf
-        self.model = YOLO(model_path).to(self.device)
+        self.model = OnnxYolo(model_path, conf=conf, threads=threads)
+        self.tracker = ByteTracker()
+        self._track_lock = threading.Lock()
         self._track_first_seen: dict[int, float] = {}
         self._proximity_streaks: dict[tuple[int, int], int] = {}
 
@@ -59,6 +60,7 @@ class GenderDetector:
                     cls._instance = cls(
                         model_path=settings.MODEL_PATH,
                         conf=settings.CONFIDENCE_THRESHOLD,
+                        threads=settings.ORT_THREADS,
                     )
         return cls._instance
 
@@ -78,17 +80,21 @@ class GenderDetector:
         img, low_light_enhanced, brightness = enhance_low_light(raw_img, mode=enhance_mode)
         img_h, img_w = img.shape[:2]
 
-        if track:
-            results = self.model.track(
-                img,
-                imgsz=640,
-                conf=self.conf,
-                persist=True,
-                tracker="bytetrack.yaml",
-                verbose=False,
-            )
-        else:
-            results = self.model.predict(img, imgsz=640, conf=self.conf, verbose=False)
+        # (xyxy, track_id or None, confidence, class index) per box
+        boxes = [(d["box"], None, d["conf"], d["cls"]) for d in self.model.predict(img)]
+        if track and boxes:
+            # Same rule as the old ultralytics pipeline: frames with no detections skip the
+            # tracker, and if no track is confirmed yet the raw detections are returned without IDs
+            with self._track_lock:
+                tracks = self.tracker.update(
+                    np.array([b[0] for b in boxes], dtype=np.float64),
+                    np.array([b[2] for b in boxes], dtype=np.float64),
+                    np.array([b[3] for b in boxes]),
+                )
+            if tracks:
+                # Kalman-smoothed boxes can leave the frame: clip like ultralytics' Results.update
+                clip = np.array([img_w, img_h, img_w, img_h], dtype=np.float64)
+                boxes = [(np.clip(xyxy, 0, clip).tolist(), tid, score, cls) for xyxy, tid, score, cls, _ in tracks]
 
         male_count = 0
         female_count = 0
@@ -100,61 +106,57 @@ class GenderDetector:
         following_pairs: list[tuple[int, int]] = []
         now = time.time()
 
-        for result in results:
-            if result.boxes is None:
-                continue
-            for box in result.boxes:
-                x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-                confidence = round(float(box.conf[0].item()), 2)
-                cls_idx = int(box.cls[0].item())
-                label = CLASS_NAMES[cls_idx] if 0 <= cls_idx < len(CLASS_NAMES) else str(cls_idx)
+        for xyxy, box_id, score, cls_idx in boxes:
+            x1, y1, x2, y2 = map(int, xyxy)
+            confidence = round(float(score), 2)
+            label = CLASS_NAMES[cls_idx] if 0 <= cls_idx < len(CLASS_NAMES) else str(cls_idx)
 
-                track_id: Optional[int] = None
-                if track and box.id is not None:
-                    track_id = int(box.id[0].item())
-                    active_ids.add(track_id)
-                    if track_id not in self._track_first_seen:
-                        self._track_first_seen[track_id] = now
-                    elif now - self._track_first_seen[track_id] >= LOITERING_SECONDS:
-                        loitering_ids.append(track_id)
+            track_id: Optional[int] = None
+            if track and box_id is not None:
+                track_id = int(box_id)
+                active_ids.add(track_id)
+                if track_id not in self._track_first_seen:
+                    self._track_first_seen[track_id] = now
+                elif now - self._track_first_seen[track_id] >= LOITERING_SECONDS:
+                    loitering_ids.append(track_id)
 
-                cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
-                if label == "male":
-                    male_count += 1
-                    color = (255, 100, 50)
-                    if track_id is not None:
-                        male_centers.append((track_id, cx, cy))
-                elif label == "female":
-                    female_count += 1
-                    color = (100, 50, 255)
-                    if track_id is not None:
-                        female_centers.append((track_id, cx, cy))
-                else:
-                    color = (200, 200, 200)
+            cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+            if label == "male":
+                male_count += 1
+                color = (255, 100, 50)
+                if track_id is not None:
+                    male_centers.append((track_id, cx, cy))
+            elif label == "female":
+                female_count += 1
+                color = (100, 50, 255)
+                if track_id is not None:
+                    female_centers.append((track_id, cx, cy))
+            else:
+                color = (200, 200, 200)
 
-                detections.append(
-                    {
-                        "label": label,
-                        "confidence": confidence,
-                        "bbox": [x1, y1, x2, y2],
-                        "track_id": track_id,
-                    }
+            detections.append(
+                {
+                    "label": label,
+                    "confidence": confidence,
+                    "bbox": [x1, y1, x2, y2],
+                    "track_id": track_id,
+                }
+            )
+
+            if annotate:
+                is_flagged = track_id is not None and track_id in loitering_ids
+                box_color = (0, 165, 255) if is_flagged else color
+                cv2.rectangle(img, (x1, y1), (x2, y2), box_color, 2)
+                tag = f"#{track_id} {label} {confidence:.2f}" if track_id is not None else f"{label} {confidence:.2f}"
+                cv2.putText(
+                    img,
+                    tag,
+                    (x1, max(20, y1 - 8)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6,
+                    box_color,
+                    2,
                 )
-
-                if annotate:
-                    is_flagged = track_id is not None and track_id in loitering_ids
-                    box_color = (0, 165, 255) if is_flagged else color
-                    cv2.rectangle(img, (x1, y1), (x2, y2), box_color, 2)
-                    tag = f"#{track_id} {label} {confidence:.2f}" if track_id is not None else f"{label} {confidence:.2f}"
-                    cv2.putText(
-                        img,
-                        tag,
-                        (x1, max(20, y1 - 8)),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.6,
-                        box_color,
-                        2,
-                    )
 
         # Evaluate proximity / following streaks between male and female track IDs
         if track:

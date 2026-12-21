@@ -5,3 +5,7 @@ __pycache__/
 .pytest_cache/
 instance/*.db
 best8m175.pt
+# PyTorch weights are only needed by tools/export_onnx.py; the app runs best8m275.onnx
+best8m275.pt
+tools/
+.env.lambda

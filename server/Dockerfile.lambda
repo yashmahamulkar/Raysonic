@@ -1,0 +1,18 @@
+# Container image for AWS Lambda (build with: docker build -f Dockerfile.lambda .)
+FROM public.ecr.aws/lambda/python:3.12
+
+# Lambda's file system is read-only except /tmp
+# ORT_THREADS=1: one inference thread is fastest on Lambda's fractional CPU (512 MB = ~0.3 vCPU)
+ENV ENABLE_WEBSOCKET=false \
+    ORT_THREADS=1 \
+    DATABASE_URL=sqlite:////tmp/user_data.db \
+    PYTHONDONTWRITEBYTECODE=1
+
+COPY requirements.txt ${LAMBDA_TASK_ROOT}/
+RUN pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/requirements.txt mangum==0.22.0
+
+COPY *.py ${LAMBDA_TASK_ROOT}/
+COPY best8m275.onnx ${LAMBDA_TASK_ROOT}/
+COPY static/policestation.json ${LAMBDA_TASK_ROOT}/static/policestation.json
+
+CMD ["lambda_handler.handler"]
